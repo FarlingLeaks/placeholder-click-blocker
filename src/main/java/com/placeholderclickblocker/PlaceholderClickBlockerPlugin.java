@@ -4,6 +4,7 @@ import com.google.inject.Provides;
 import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.ItemComposition;
+import net.runelite.api.KeyCode;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.MenuEntryAdded;
@@ -12,12 +13,9 @@ import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.config.ConfigManager;
-import net.runelite.client.config.Keybind;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
-import net.runelite.client.util.HotkeyListener;
 
 @PluginDescriptor(
 	name = "Placeholder Click Blocker",
@@ -32,42 +30,14 @@ public class PlaceholderClickBlockerPlugin extends Plugin
 	@Inject
 	private PlaceholderClickBlockerConfig config;
 
-	@Inject
-	private KeyManager keyManager;
-
-	private boolean shiftHeld;
-
 	/**
 	 * True while the right-click menu is open, so clicks chosen from the menu are let through.
 	 */
 	private boolean menuOpened;
 
-	private final HotkeyListener shiftListener = new HotkeyListener(() -> Keybind.SHIFT)
-	{
-		@Override
-		public void hotkeyPressed()
-		{
-			shiftHeld = true;
-		}
-
-		@Override
-		public void hotkeyReleased()
-		{
-			shiftHeld = false;
-		}
-	};
-
-	@Override
-	protected void startUp()
-	{
-		keyManager.registerKeyListener(shiftListener);
-	}
-
 	@Override
 	protected void shutDown()
 	{
-		keyManager.unregisterKeyListener(shiftListener);
-		shiftHeld = false;
 		menuOpened = false;
 	}
 
@@ -121,7 +91,8 @@ public class PlaceholderClickBlockerPlugin extends Plugin
 
 	private boolean allowedByShift()
 	{
-		return shiftHeld && config.disableWithShift();
+		// The client's own key state, which is also cleared when the window loses focus
+		return config.disableWithShift() && client.isKeyPressed(KeyCode.KC_SHIFT);
 	}
 
 	private boolean isPlaceholderEntry(MenuEntry entry)
@@ -131,13 +102,15 @@ public class PlaceholderClickBlockerPlugin extends Plugin
 			return false;
 		}
 
+		// The item in the clicked bank slot, from the slot widget or else from the menu entry
 		final Widget widget = entry.getWidget();
-		if (widget == null || widget.getItemId() <= 0)
+		final int itemId = widget != null && widget.getItemId() > 0 ? widget.getItemId() : entry.getItemId();
+		if (itemId <= 0)
 		{
 			return false;
 		}
 
-		final ItemComposition composition = client.getItemDefinition(widget.getItemId());
+		final ItemComposition composition = client.getItemDefinition(itemId);
 		return composition.getPlaceholderTemplateId() != -1;
 	}
 
